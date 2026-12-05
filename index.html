@@ -63,7 +63,7 @@
         }
         #btn-down { margin-bottom: -20px; }
 
-        /* 간편 설치 배너 */
+        /* 원터치 바로 설치 배너 */
         #install-banner {
             display: none;
             position: fixed;
@@ -139,72 +139,6 @@
             align-items: center;
             gap: 6px;
         }
-
-        /* iOS / 미지원 브라우저용 간편 설치 안내 모달 */
-        #install-guide-modal {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.72);
-            z-index: 2000;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-        }
-        #install-guide-modal.show {
-            display: flex;
-        }
-        .install-guide-card {
-            background: #1e293b;
-            color: #f8fafc;
-            border: 2px solid rgba(255, 255, 255, 0.25);
-            border-radius: 20px;
-            max-width: 420px;
-            width: 100%;
-            padding: 24px;
-            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-            text-align: left;
-            line-height: 1.6;
-        }
-        .install-guide-card h2 {
-            margin: 0 0 12px 0;
-            font-size: 19px;
-            color: #fff;
-        }
-        .install-guide-card p {
-            margin: 0 0 16px 0;
-            font-size: 14px;
-            color: #cbd5e1;
-        }
-        .install-guide-steps {
-            background: rgba(15, 23, 42, 0.65);
-            border-radius: 12px;
-            padding: 14px 16px;
-            margin: 0 0 18px 0;
-            font-size: 14px;
-            color: #e2e8f0;
-        }
-        .install-guide-steps ol {
-            margin: 0;
-            padding-left: 20px;
-        }
-        .install-guide-steps li {
-            margin-bottom: 6px;
-        }
-        .install-guide-steps li:last-child {
-            margin-bottom: 0;
-        }
-        #close-guide-btn {
-            width: 100%;
-            background: #22c55e;
-            color: #fff;
-            border: none;
-            border-radius: 12px;
-            padding: 12px;
-            font-size: 15px;
-            font-weight: 700;
-            cursor: pointer;
-        }
     </style>
 </head>
 <body>
@@ -223,163 +157,85 @@
     </div>
 </div>
 
-<!-- 간편 설치 배너 -->
+<!-- 원터치 간편 설치 배너 -->
 <div id="install-banner">
     <span id="install-banner-text">앱으로 설치해 전체화면으로 편하게 즐기세요!</span>
-    <button id="install-btn" type="button">간편 설치</button>
+    <button id="install-btn" type="button">설치하기</button>
     <button id="close-install-btn" type="button" aria-label="설치 배너 닫기">✖</button>
 </div>
 
 <!-- 배너 닫기 후 노출되는 미니 설치 버튼 -->
 <button id="install-mini-btn" type="button">📲 앱 설치</button>
 
-<!-- 자동 설치 팝업 미지원 브라우저용 안내 모달 -->
-<div id="install-guide-modal" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
-    <div class="install-guide-card">
-        <h2 id="install-guide-title">앱 간편 설치 안내</h2>
-        <p id="install-guide-desc"></p>
-        <div class="install-guide-steps" id="install-guide-steps"></div>
-        <button id="close-guide-btn" type="button">확인</button>
-    </div>
-</div>
-
 <script>
-// --- 0. PWA 간편 설치 로직 (이벤트 유실 방지를 위해 최상단 등록) ---
-let deferredPrompt = null;
-let bannerDismissed = false;
+// --- 0. PWA 서비스 워커 즉시 등록 및 원터치 설치 로직 ---
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./service_worker.js')
+        .then((registration) => {
+            console.log('서비스 워커 등록 완료. Scope:', registration.scope);
+        })
+        .catch((error) => {
+            console.log('서비스 워커 등록 실패:', error);
+        });
+}
 
+let deferredPrompt = null;
 const installBanner = document.getElementById('install-banner');
-const installBannerText = document.getElementById('install-banner-text');
 const installBtn = document.getElementById('install-btn');
 const closeInstallBtn = document.getElementById('close-install-btn');
 const installMiniBtn = document.getElementById('install-mini-btn');
-const installGuideModal = document.getElementById('install-guide-modal');
-const installGuideDesc = document.getElementById('install-guide-desc');
-const installGuideSteps = document.getElementById('install-guide-steps');
-const closeGuideBtn = document.getElementById('close-guide-btn');
 
-// 현재 PWA(설치된 앱) 상태로 실행 중인지 판별
 function isAppInstalled() {
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
-    const isFullscreen = window.matchMedia('(display-mode: fullscreen)').matches;
-    const isMinimalUi = window.matchMedia('(display-mode: minimal-ui)').matches;
-    const isIosStandalone = window.navigator.standalone === true;
-    const isAndroidApp = document.referrer.includes('android-app://');
-    return isStandalone || isFullscreen || isMinimalUi || isIosStandalone || isAndroidApp;
+    return window.matchMedia('(display-mode: standalone)').matches
+        || window.matchMedia('(display-mode: fullscreen)').matches
+        || window.matchMedia('(display-mode: minimal-ui)').matches
+        || window.navigator.standalone === true
+        || document.referrer.includes('android-app://');
 }
 
 function hideAllInstallUI() {
     installBanner.classList.remove('show');
     installMiniBtn.classList.remove('show');
-    installGuideModal.classList.remove('show');
 }
 
-function showInstallUI() {
-    if (isAppInstalled()) {
-        hideAllInstallUI();
-        return;
-    }
-    if (bannerDismissed) {
-        installBanner.classList.remove('show');
-        installMiniBtn.classList.add('show');
-    } else {
-        installBanner.classList.add('show');
-        installMiniBtn.classList.remove('show');
-    }
-}
-
-function openInstallGuide() {
-    const ua = navigator.userAgent || '';
-    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const isInApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line/i.test(ua);
-
-    if (isInApp) {
-        installGuideDesc.textContent = '현재 인앱 브라우저에서는 원터치 앱 설치가 제한됩니다.';
-        installGuideSteps.innerHTML = `
-            <ol>
-                <li>화면 우측 상단 또는 하단의 <strong>더보기(⋮ / ⋯)</strong> 메뉴를 누르세요.</li>
-                <li><strong>다른 브라우저로 열기</strong>(Chrome 또는 Safari)를 선택하세요.</li>
-                <li>열린 브라우저에서 <strong>간편 설치</strong> 버튼을 누르면 바로 설치됩니다.</li>
-            </ol>
-        `;
-    } else if (isIOS) {
-        installGuideDesc.textContent = 'iPhone / iPad Safari에서는 아래 방법으로 홈 화면에 설치할 수 있습니다.';
-        installGuideSteps.innerHTML = `
-            <ol>
-                <li>Safari 하단(또는 상단)의 <strong>공유 버튼(□↑)</strong>을 누르세요.</li>
-                <li>메뉴를 아래로 내려 <strong>홈 화면에 추가</strong>를 선택하세요.</li>
-                <li>우측 상단의 <strong>추가</strong>를 누르면 앱으로 설치됩니다.</li>
-            </ol>
-        `;
-    } else {
-        installGuideDesc.textContent = '브라우저 메뉴에서 바로 앱으로 설치할 수 있습니다.';
-        installGuideSteps.innerHTML = `
-            <ol>
-                <li>브라우저 주소창 우측의 <strong>설치 아이콘(⊕ / ⬇)</strong>을 클릭하세요.</li>
-                <li>아이콘이 보이지 않으면 우측 상단 메뉴(<strong>⋮</strong>)를 여세요.</li>
-                <li><strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>를 선택하면 완료됩니다.</li>
-            </ol>
-        `;
-    }
-    installGuideModal.classList.add('show');
-}
-
-async function handleInstallClick(e) {
-    if (e) e.stopPropagation();
-
-    if (deferredPrompt) {
-        installBanner.classList.remove('show');
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        deferredPrompt = null;
-
-        if (outcome === 'accepted') {
-            hideAllInstallUI();
-        } else {
-            bannerDismissed = true;
-            showInstallUI();
-        }
-    } else {
-        openInstallGuide();
-    }
-}
-
-// 초기 접속 시 설치되어 있지 않으면 간편 설치 배너 즉시 노출
-showInstallUI();
-
-// 브라우저 원터치 설치 이벤트 감지
+// 브라우저가 원터치 설치 가능 상태가 되면 즉시 배너 표시
 window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
+    if (isAppInstalled()) return;
     deferredPrompt = e;
-    installBtn.textContent = '바로 설치';
-    installBannerText.textContent = '터치 한 번으로 앱을 설치해 보세요!';
-    showInstallUI();
+    installBanner.classList.add('show');
+    installMiniBtn.classList.remove('show');
 });
 
-// 설치 UI 클릭 시 게임의 전체화면/오디오 시작 이벤트와 충돌 방지
-[installBanner, installMiniBtn, installGuideModal].forEach((el) => {
+// 버튼 클릭 시 안내 창 없이 브라우저 설치 창 바로 실행
+async function triggerDirectInstall(e) {
+    if (e) e.stopPropagation();
+    if (!deferredPrompt) return;
+
+    const promptEvent = deferredPrompt;
+    deferredPrompt = null;
+    hideAllInstallUI();
+
+    await promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice;
+    console.log('설치 선택 결과:', outcome);
+}
+
+// 설치 UI 터치 시 게임 전체화면/오디오 시작 이벤트와 충돌 방지
+[installBanner, installMiniBtn].forEach((el) => {
     ['touchstart', 'mousedown'].forEach((evt) => {
         el.addEventListener(evt, (e) => e.stopPropagation());
     });
 });
 
-installBtn.addEventListener('click', handleInstallClick);
-installMiniBtn.addEventListener('click', handleInstallClick);
+installBtn.addEventListener('click', triggerDirectInstall);
+installMiniBtn.addEventListener('click', triggerDirectInstall);
 
 closeInstallBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    bannerDismissed = true;
-    showInstallUI();
-});
-
-closeGuideBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    installGuideModal.classList.remove('show');
-});
-
-installGuideModal.addEventListener('click', (e) => {
-    if (e.target === installGuideModal) {
-        installGuideModal.classList.remove('show');
+    installBanner.classList.remove('show');
+    if (deferredPrompt && !isAppInstalled()) {
+        installMiniBtn.classList.add('show');
     }
 });
 
@@ -785,11 +641,9 @@ class Player {
 const keys = {}; 
 let isGameStarted = false;
 
-// --- 전체화면 전환 함수 ---
 function enterFullScreen() {
     const doc = window.document;
     const docEl = doc.documentElement;
-
     const requestFullScreen = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen || docEl.msRequestFullscreen;
 
     if (!doc.fullscreenElement && !doc.webkitFullscreenElement && !doc.mozFullScreenElement && !doc.msFullscreenElement) {
@@ -801,9 +655,8 @@ function enterFullScreen() {
     }
 }
     
-// 5-1. 오디오 시작 안전장치 (설치 UI 조작 시에는 발동하지 않도록 예외 처리)
 function startAudio(e) {
-    if (e && e.target && e.target.closest && e.target.closest('#install-banner, #install-mini-btn, #install-guide-modal')) {
+    if (e && e.target && e.target.closest && e.target.closest('#install-banner, #install-mini-btn')) {
         return;
     }
 
@@ -829,7 +682,6 @@ document.addEventListener("touchstart", startAudio);
 document.addEventListener("mousedown", startAudio);
 document.addEventListener("keydown", startAudio); 
 
-// 5-2. PC 환경: 물리 키보드 이벤트
 window.addEventListener("keydown", (e) => {
     keys[e.code] = true;
     if(e.key) keys[e.key.toLowerCase()] = true;
@@ -839,7 +691,6 @@ window.addEventListener("keyup", (e) => {
     if(e.key) keys[e.key.toLowerCase()] = false;
 });
 
-// 5-3. 모바일 환경: 가상 버튼 입력 연결
 function setupButton(id, code) {
     const btn = document.getElementById(id);
     const press = (e) => { e.preventDefault(); startAudio(); keys[code] = true; };
@@ -1007,19 +858,6 @@ function gameLoop() {
 }
 
 requestAnimationFrame(gameLoop);
-
-// --- 7. PWA 서비스 워커 등록 ---
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./service_worker.js')
-            .then((registration) => {
-                console.log('서비스 워커 등록 완료. Scope:', registration.scope);
-            })
-            .catch((error) => {
-                console.log('서비스 워커 등록 실패:', error);
-            });
-    });
-}
 </script>
 </body>
 </html>

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'snowball-game-v2';
+const CACHE_NAME = 'snowball-game-v3';
 
 // 초기에 캐싱할 핵심 파일 목록
 const URLS_TO_CACHE = [
     './',
     './index.html',
-    './manifest.json'
+    './manifest.json',
+    './icon.png'
 ];
 
 self.addEventListener('install', (event) => {
